@@ -3,7 +3,7 @@
 // the log and the mission clock. step() advances one fixed step and returns what
 // happened as bit flags, so the caller can react without the world knowing about
 // screens or sound. Nothing here allocates after createWorld returns.
-import { BODIES, FIELD, MISSION, SHIP, SOL_SECONDS, STAR } from './config.js';
+import { BODIES, FIELD, GATE, MISSION, SHIP, SOL_SECONDS, STAR } from './config.js';
 
 export const EVENT_DISCOVER = 1;
 export const EVENT_SCAN = 2;
@@ -31,7 +31,7 @@ export function createWorld(random) {
   }
   const nebulae = [];
   for (let index = 0; index < 5; index += 1) {
-    nebulae.push({ x: random() * FIELD.width, y: random() * FIELD.height, radius: 180 + random() * 220, hue: [214, 262, 190, 16, 300][index], alpha: 0.05 + random() * 0.05 });
+    nebulae.push({ x: random() * FIELD.width, y: random() * FIELD.height, radius: 180 + random() * 220, hue: [214, 262, 190, 16, 300][index], alpha: 0.08 + random() * 0.07 });
   }
   const bodies = BODIES.map((body) => {
     const craters = [];
@@ -61,6 +61,7 @@ export function createWorld(random) {
     ore: 0, data: 0, credits: 0, charted: 0,
     elapsed: 0, scanCooldown: 0, bumpCooldown: 0, alarmCooldown: 0,
     strandedTimer: 0, over: false, complete: false, overReason: '',
+    swiftBonus: false,
     navTarget: null, banner: null, bannerTimer: 0,
   };
 
@@ -71,8 +72,8 @@ export function createWorld(random) {
   }
 
   function reset() {
-    ship.x = FIELD.width / 2;
-    ship.y = FIELD.height - 80;
+    ship.x = GATE.x;
+    ship.y = GATE.y;
     ship.vx = 0;
     ship.vy = 0;
     ship.angle = -Math.PI / 2;
@@ -94,6 +95,7 @@ export function createWorld(random) {
     state.over = false;
     state.complete = false;
     state.overReason = '';
+    state.swiftBonus = false;
     state.navTarget = null;
     state.banner = null;
     state.bannerTimer = 0;
@@ -124,6 +126,11 @@ export function createWorld(random) {
       state.complete = true;
       state.over = true;
       state.overReason = 'complete';
+      if (state.elapsed < MISSION.swiftSeconds) {
+        state.swiftBonus = true;
+        state.credits += MISSION.swiftBonus;
+        addLog('BONUS', `Swift survey — all 8 charted before the Sol 2 window closed. +${MISSION.swiftBonus} cr.`);
+      }
       addLog('SYSTEM', 'All 8 bodies charted. The Reach is mapped — mission complete.');
       return event | EVENT_COMPLETE | EVENT_OVER;
     }
@@ -132,7 +139,8 @@ export function createWorld(random) {
 
   /** Start a scan pulse from the ship; returns EVENT_SCAN when one fires. */
   function scan() {
-    if (state.over || state.scanCooldown > 0 || state.fuel <= 0) return 0;
+    if (state.over || state.scanCooldown > 0 || state.fuel < SHIP.scanCost) return 0;
+    state.fuel -= SHIP.scanCost;
     state.scanCooldown = SHIP.scanCooldown;
     pulse.active = true;
     pulse.x = ship.x;
@@ -149,11 +157,12 @@ export function createWorld(random) {
 
   /**
    * One fixed step. `thrust` is {x, y} in [-1, 1] (keys, or the autopilot's
-   * steering); `wantScan` fires one scan pulse. With `staging` set (the title
-   * screen's backdrop) the ship flies but burns no fuel and takes no damage.
+   * steering); `wantScan` fires one scan pulse; `boost` (Shift) trades fuel
+   * for speed. With `staging` set (the title screen's backdrop) the ship
+   * flies but burns no fuel and takes no damage.
    * Returns what happened as flags.
    */
-  function step(dt, thrust, wantScan, staging) {
+  function step(dt, thrust, wantScan, staging, boost) {
     if (state.over) return 0;
     let events = 0;
     state.elapsed += dt;
@@ -167,24 +176,32 @@ export function createWorld(random) {
 
     if (wantScan) events |= scan();
 
-    // Thrust: keys or autopilot, only while there is fuel to burn.
+    // Thrust: keys or autopilot, only while there is fuel to burn. Boosting
+    // pushes harder and faster, and drinks the tanks 2.5x as fast.
     const magnitude = Math.min(1, Math.sqrt(thrust.x * thrust.x + thrust.y * thrust.y));
     ship.thrusting = false;
+    ship.boosting = false;
     if (magnitude > 0.05 && (staging || state.fuel > 0)) {
       const nx = thrust.x / Math.max(magnitude, 0.001);
       const ny = thrust.y / Math.max(magnitude, 0.001);
-      ship.vx += nx * SHIP.thrust * magnitude * dt;
-      ship.vy += ny * SHIP.thrust * magnitude * dt;
-      if (!staging) state.fuel = Math.max(0, state.fuel - SHIP.fuelBurn * magnitude * dt);
+      const force = SHIP.thrust * (boost ? SHIP.boostThrust : 1);
+      ship.vx += nx * force * magnitude * dt;
+      ship.vy += ny * force * magnitude * dt;
+      if (!staging) {
+        const burn = boost ? SHIP.boostBurn : SHIP.fuelBurn;
+        state.fuel = Math.max(0, state.fuel - burn * magnitude * dt);
+      }
       ship.thrusting = true;
+      ship.boosting = Boolean(boost);
     }
     const drag = Math.max(0, 1 - SHIP.drag * dt);
     ship.vx *= drag;
     ship.vy *= drag;
     const speed = Math.sqrt(ship.vx * ship.vx + ship.vy * ship.vy);
-    if (speed > SHIP.maxSpeed) {
-      ship.vx = (ship.vx / speed) * SHIP.maxSpeed;
-      ship.vy = (ship.vy / speed) * SHIP.maxSpeed;
+    const topSpeed = boost ? SHIP.boostMaxSpeed : SHIP.maxSpeed;
+    if (speed > topSpeed) {
+      ship.vx = (ship.vx / speed) * topSpeed;
+      ship.vy = (ship.vy / speed) * topSpeed;
     }
     if (speed > 24) ship.angle = Math.atan2(ship.vy, ship.vx);
     ship.x += ship.vx * dt;
@@ -221,7 +238,9 @@ export function createWorld(random) {
       const shipDistance = distanceTo(ship.x, ship.y, body);
       if (!body.discovered && body.revealed) {
         const pulseHits = pulse.active && Math.abs(pulse.radius - distanceTo(pulse.x, pulse.y, body)) < body.radius + 10;
-        if (shipDistance < body.radius + 25 || pulseHits) {
+        // Whisper only answers a scan: flying past it is not enough.
+        const closePass = shipDistance < body.radius + 25 && !body.scanOnly;
+        if (pulseHits || closePass) {
           events |= discover(body);
           if (state.over) return events;
           continue;

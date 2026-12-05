@@ -153,7 +153,7 @@ function runGame() {
     const thrust = hasKeys ? keys : autopilotThrust();
     const wantScan = pendingScan;
     pendingScan = false;
-    const events = world.step(STEP, thrust, wantScan);
+    const events = world.step(STEP, thrust, wantScan, false, input.boost());
     if (events & EVENT_SCAN) audio.playScan();
     if (events & EVENT_DISCOVER) audio.playDiscovery();
     if (events & EVENT_REFUEL) audio.playRefuel();

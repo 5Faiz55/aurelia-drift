@@ -14,12 +14,14 @@ const RIGHT = new Set(['ArrowRight', 'KeyD']);
 const CONFIRM = new Set(['Enter']);
 const SCAN = new Set(['Space']);
 const PAUSE = new Set(['KeyP', 'Escape']);
+const BOOST = new Set(['ShiftLeft', 'ShiftRight']);
 
 export function createInput(target) {
   let up = false;
   let down = false;
   let left = false;
   let right = false;
+  let boost = false;
   let actions = 0;
   let click = null;
 
@@ -28,6 +30,7 @@ export function createInput(target) {
     else if (DOWN.has(event.code)) down = true;
     else if (LEFT.has(event.code)) left = true;
     else if (RIGHT.has(event.code)) right = true;
+    else if (BOOST.has(event.code)) boost = true;
     else if (CONFIRM.has(event.code)) {
       if (!event.repeat) actions |= ACTION_CONFIRM;
     } else if (SCAN.has(event.code)) {
@@ -42,6 +45,7 @@ export function createInput(target) {
     else if (DOWN.has(event.code)) down = false;
     else if (LEFT.has(event.code)) left = false;
     else if (RIGHT.has(event.code)) right = false;
+    else if (BOOST.has(event.code)) boost = false;
   });
   // A key released while the tab is hidden never sends keyup: let go of everything on blur.
   window.addEventListener('blur', () => {
@@ -49,6 +53,7 @@ export function createInput(target) {
     down = false;
     left = false;
     right = false;
+    boost = false;
   });
   target.addEventListener('pointerdown', (event) => {
     const rect = target.getBoundingClientRect();
@@ -60,6 +65,10 @@ export function createInput(target) {
     /** Thrust vector from the held keys, each component in [-1, 1]. */
     thrust() {
       return { x: (right ? 1 : 0) - (left ? 1 : 0), y: (down ? 1 : 0) - (up ? 1 : 0) };
+    },
+    /** True while either Shift key is held: boost trades fuel for speed. */
+    boost() {
+      return boost;
     },
     /** The one-shot presses since the last call, as ACTION_* flags. */
     takeActions() {

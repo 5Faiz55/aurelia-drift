@@ -11,7 +11,6 @@ import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 const STAR_CLEARANCE = 235;
 
 const START_SECONDS = 5;
-const PLAY_SECONDS = 12;
 const END_LIMIT_SECONDS = 420;
 
 /** Pick where the autopilot flies next: fuel first, then the nearest uncharted body. */
@@ -80,7 +79,10 @@ function autopilotStep(world, state) {
   const target = pickTarget(state);
   if (target === null) return 0;
   const thrust = steer(state, target);
-  const wantScan = inScanRange(state, target) && state.scanCooldown <= 0;
+  // Scans drink fuel now, so the autopilot only pings where a ping is the
+  // only way in: Whisper answers nothing but a scan.
+  const wantScan = target.scanOnly && inScanRange(state, target)
+    && state.scanCooldown <= 0 && state.fuel > SHIP.scanCost;
   return world.step(STEP, thrust, wantScan);
 }
 
@@ -124,9 +126,49 @@ export function stageShot(name, world) {
     return { screen: SCREEN_OVER, best: Math.max(state.credits, 0) };
   }
   if (name === 'play') {
-    for (let index = 0; index < PLAY_SECONDS / STEP; index += 1) {
+    // The cover: fly until the ringed giant Korr is charted, then fly clear
+    // of the discovery-log panel (which would hide the ship), fire one scan
+    // and freeze while the pulse is still expanding, the banner is up and
+    // the course line to the next body is showing.
+    const korr = state.bodies.find((body) => body.id === 'korr');
+    for (let index = 0; index < 60 / STEP; index += 1) {
       if (autopilotStep(world, state) & EVENT_OVER) break;
+      if (korr.discovered) break;
     }
+    if (!state.over) {
+      // The log panel covers x 1006-1264, y 58-388: steer out of it (with a
+      // margin) so the ship is visible in the frame.
+      const inPanel = () => state.ship.x > 994 && state.ship.x < 1276
+        && state.ship.y > 46 && state.ship.y < 400;
+      for (let index = 0; index < 2.5 / STEP && inPanel(); index += 1) {
+        if (autopilotStep(world, state) & EVENT_OVER) break;
+      }
+    }
+    if (!state.over) {
+      // Fire one scan — waiting out the cooldown while braking — then freeze
+      // mid-pulse with the banner still up.
+      let scanned = false;
+      for (let index = 0; index < 2.5 / STEP; index += 1) {
+        const speed = Math.sqrt(state.ship.vx * state.ship.vx + state.ship.vy * state.ship.vy);
+        const brake = speed > 1
+          ? { x: -state.ship.vx / speed, y: -state.ship.vy / speed }
+          : { x: 0, y: 0 };
+        world.step(STEP, brake, true);
+        if (state.pulse.active) {
+          scanned = true;
+          break;
+        }
+      }
+      if (scanned) {
+        const speed = Math.sqrt(state.ship.vx * state.ship.vx + state.ship.vy * state.ship.vy);
+        const brake = speed > 1
+          ? { x: -state.ship.vx / speed, y: -state.ship.vy / speed }
+          : { x: 0, y: 0 };
+        for (let index = 0; index < 0.35 / STEP; index += 1) world.step(STEP, brake, false);
+      }
+    }
+    const next = pickTarget(state);
+    if (next !== null) state.navTarget = { x: next.x, y: next.y };
     return { screen: SCREEN_PLAY, best: state.credits };
   }
   // A gentle drift to the right, staged: no fuel burned, no damage, no end.

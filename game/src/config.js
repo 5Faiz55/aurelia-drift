@@ -17,10 +17,15 @@ export const SHIP = {
   drag: 0.32,
   turnRate: 9,
   fuelBurn: 6,
-  scanCost: 0,
+  /** A scan pulse drinks fuel: every ping is a decision, not a free peek. */
+  scanCost: 4,
   scanCooldown: 2.5,
   scanRadius: 170,
   scanSpeed: 200,
+  /** Hold Shift for boost: harder thrust and a higher top speed, at 2.5x the burn. */
+  boostThrust: 1.6,
+  boostMaxSpeed: 300,
+  boostBurn: 15,
 };
 
 export const MISSION = {
@@ -31,6 +36,9 @@ export const MISSION = {
   bumpDamage: 4,
   bumpCooldown: 0.6,
   strandedSeconds: 6,
+  /** Chart all 8 bodies before the Sol 2 window closes and the haul pays a bonus. */
+  swiftSeconds: 180,
+  swiftBonus: 150,
 };
 
 /** A body is a place worth reaching: name, kind, position, size, palette, reward and lore. */
@@ -68,6 +76,7 @@ export const BODIES = [
   {
     id: 'whisper', name: 'Whisper', kind: 'anomaly', x: 1160, y: 330, radius: 12,
     base: '#7fe0c3', light: '#c2f5e4', dark: '#2e7a62', hidden: true, revealRange: 230,
+    scanOnly: true,
     ore: 8, credits: 120, data: 25,
     blurb: 'Something out here answers the scan with a signal of its own. First contact, of a sort.',
   },
@@ -79,6 +88,10 @@ export const BODIES = [
 ];
 
 export const STAR = { name: 'Aurelia', x: 640, y: 360, radius: 46 };
+
+/** Gate Aurelia, the launch pad: off the sun's axis, so the natural first
+ * burn — straight up — threads past the glare instead of into it. */
+export const GATE = { x: 400, y: FIELD.height - 80 };
 
 /** Where the best credits total is kept between visits (this browser only). */
 export const BEST_KEY = 'aurelia-drift.best';

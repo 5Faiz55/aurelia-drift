@@ -85,6 +85,16 @@ export function createRenderer(canvas) {
       context.globalAlpha = alpha * star.depth;
       context.fillStyle = '#cfe0ff';
       context.fillRect(star.x, star.y, star.size, star.size);
+      // The brightest stars carry a soft glow, so the field has depth.
+      if (star.size > 1.6) {
+        const glow = context.createRadialGradient(star.x, star.y, 0, star.x, star.y, star.size * 4);
+        glow.addColorStop(0, `rgba(207, 224, 255, ${0.25 * alpha})`);
+        glow.addColorStop(1, 'rgba(207, 224, 255, 0)');
+        context.fillStyle = glow;
+        context.beginPath();
+        context.arc(star.x, star.y, star.size * 4, 0, Math.PI * 2);
+        context.fill();
+      }
     }
     context.globalAlpha = 1;
   }
@@ -215,6 +225,7 @@ export function createRenderer(canvas) {
 
   function drawShip(state, now, dt) {
     const ship = state.ship;
+    const speed = Math.sqrt(ship.vx * ship.vx + ship.vy * ship.vy);
     if (ship.thrusting) {
       const backX = ship.x - Math.cos(ship.angle) * (SHIP.radius + 2);
       const backY = ship.y - Math.sin(ship.angle) * (SHIP.radius + 2);
@@ -237,6 +248,31 @@ export function createRenderer(canvas) {
       context.fill();
     }
     context.globalAlpha = 1;
+    // A faint ring marks the ship: on a full-map view the eye finds it at once.
+    context.strokeStyle = 'rgba(143, 208, 255, 0.30)';
+    context.setLineDash([3, 5]);
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(ship.x, ship.y, SHIP.radius + 9, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+    // At speed the ship leaves streaks: motion you can read in a still frame.
+    if (speed > 170) {
+      const ux = ship.vx / speed;
+      const uy = ship.vy / speed;
+      const length = Math.min(46, (speed - 170) * 0.35);
+      context.strokeStyle = 'rgba(180, 210, 255, 0.35)';
+      context.lineWidth = 1.5;
+      for (let index = 0; index < 3; index += 1) {
+        const side = (index - 1) * 7;
+        const px = -uy * side;
+        const py = ux * side;
+        context.beginPath();
+        context.moveTo(ship.x - ux * (SHIP.radius + 4) + px, ship.y - uy * (SHIP.radius + 4) + py);
+        context.lineTo(ship.x - ux * (SHIP.radius + 4 + length) + px, ship.y - uy * (SHIP.radius + 4 + length) + py);
+        context.stroke();
+      }
+    }
     if (state.navTarget) {
       const target = state.navTarget;
       context.strokeStyle = 'rgba(143, 208, 255, 0.7)';
@@ -263,7 +299,7 @@ export function createRenderer(canvas) {
     context.translate(ship.x, ship.y);
     context.rotate(ship.angle);
     if (ship.thrusting) {
-      const flicker = 12 + Math.sin(now * 42) * 5 + Math.random() * 4;
+      const flicker = (12 + Math.sin(now * 42) * 5 + Math.random() * 4) * (ship.boosting ? 1.7 : 1);
       const flame = context.createLinearGradient(-SHIP.radius, 0, -SHIP.radius - flicker - 10, 0);
       flame.addColorStop(0, 'rgba(255, 220, 120, 0.95)');
       flame.addColorStop(0.5, 'rgba(255, 140, 60, 0.8)');
@@ -326,7 +362,7 @@ export function createRenderer(canvas) {
     if (state.scanCooldown > 0) {
       text(`SCAN … ${state.scanCooldown.toFixed(1)}s`, 770, 30, 14, PALETTE.dim, 'left', 'middle');
     } else {
-      text('SCAN READY [SPACE]', 770, 30, 14, PALETTE.scan, 'left', 'middle');
+      text('SCAN READY [SPACE -4 FUEL]', 770, 30, 14, PALETTE.scan, 'left', 'middle');
     }
   }
 
@@ -351,7 +387,7 @@ export function createRenderer(canvas) {
     context.moveTo(panel.x + 12, panel.y + 32.5);
     context.lineTo(panel.x + panel.width - 12, panel.y + 32.5);
     context.stroke();
-    const tagColors = { CHARTED: PALETTE.data, SIGNAL: PALETTE.scan, FUEL: PALETTE.fuel, HAZARD: PALETTE.danger, SYSTEM: PALETTE.muted };
+    const tagColors = { CHARTED: PALETTE.data, SIGNAL: PALETTE.scan, FUEL: PALETTE.fuel, HAZARD: PALETTE.danger, SYSTEM: PALETTE.muted, BONUS: PALETTE.credits };
     let y = panel.y + 52;
     const entries = state.log.slice(0, 6);
     for (const entry of entries) {
@@ -396,7 +432,7 @@ export function createRenderer(canvas) {
   }
 
   function drawHint() {
-    text('WASD / arrows — thrust    ·    SPACE — scan    ·    Click — set course    ·    P — pause', FIELD.width / 2, FIELD.height - 12, 13, PALETTE.dim, 'center');
+    text('WASD / arrows — thrust  ·  SHIFT — boost  ·  SPACE — scan (-4 fuel)  ·  Click — set course  ·  P — pause', FIELD.width / 2, FIELD.height - 12, 13, PALETTE.dim, 'center');
   }
 
   function drawPanel(title, lines, prompt, accent) {
@@ -451,7 +487,8 @@ export function createRenderer(canvas) {
       const lines = [
         'Survey ship Kestrel has one job: chart the Aurelia Reach.',
         'Eight bodies. One tank of fuel. Every burn is a decision.',
-        'Scan the dark for what the charts forgot — and mind the sun.',
+        'Scans drink fuel — and the dark only answers a scan.',
+        'Hold SHIFT to boost. Mind the sun. Beat Sol 2 for a bonus.',
         '',
         `Best haul yet: ${best} credits`,
       ];
@@ -461,11 +498,13 @@ export function createRenderer(canvas) {
       drawHint();
     } else if (screen === SCREEN_OVER) {
       if (state.complete) {
-        drawPanel('MISSION COMPLETE', [
+        const lines = [
           `All 8 bodies charted — the Reach is mapped.`,
           `Haul: ${state.ore} ore · ${state.data} data · ${state.credits} credits`,
           `Time: ${formatClockText(state.elapsed)}`,
-        ], 'Press Space or click to fly again', PALETTE.data);
+        ];
+        if (state.swiftBonus) lines.push('Swift survey bonus banked: +150 credits');
+        drawPanel('MISSION COMPLETE', lines, 'Press Space or click to fly again', PALETTE.data);
       } else if (state.overReason === 'stranded') {
         drawPanel('ADRIFT', [
           'Tanks dry. The rescue tug found Kestrel drifting.',
