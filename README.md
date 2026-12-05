@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/5Faiz55/aurelia-drift/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 [![reward](https://make.fun/badge/best-space-exploration-game-20261204-1200/5Faiz55/aurelia-drift/reward.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 
-Aurelia Drift — a 2D space exploration game: fly the survey ship Kestrel across a star system, scan and chart eight worlds, manage fuel and time, and log every discovery. Pure Canvas 2D with synthesized WebAudio sound, no libraries, no network requests.
+Aurelia Drift — a 2D space exploration game: fly the survey ship Kestrel across a star system, scan and chart eight worlds, manage fuel and time, and log every discovery. Scans drink fuel, Shift boosts at 2.5x the burn, and the dark only answers a scan. Pure Canvas 2D with synthesized WebAudio sound, no libraries, no network requests.
 
 ## Run it
 
