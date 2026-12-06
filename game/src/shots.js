@@ -145,26 +145,31 @@ export function stageShot(name, world) {
       }
     }
     if (!state.over) {
-      // Fire one scan — waiting out the cooldown while braking — then freeze
-      // mid-pulse with the banner still up.
+      // Fire one scan — keep flying toward the next body while the cooldown
+      // runs out (braking to a stop here would kill the ship's speed, and
+      // with it the flame and the speed streaks) — then freeze mid-pulse
+      // with the banner still up, the ship driving forward on boost.
+      const next = pickTarget(state);
       let scanned = false;
       for (let index = 0; index < 2.5 / STEP; index += 1) {
-        const speed = Math.sqrt(state.ship.vx * state.ship.vx + state.ship.vy * state.ship.vy);
-        const brake = speed > 1
-          ? { x: -state.ship.vx / speed, y: -state.ship.vy / speed }
-          : { x: 0, y: 0 };
-        world.step(STEP, brake, true);
+        const thrust = next !== null ? steer(state, next) : { x: 0, y: 0 };
+        world.step(STEP, thrust, true);
         if (state.pulse.active) {
           scanned = true;
           break;
         }
       }
       if (scanned) {
-        const speed = Math.sqrt(state.ship.vx * state.ship.vx + state.ship.vy * state.ship.vy);
-        const brake = speed > 1
-          ? { x: -state.ship.vx / speed, y: -state.ship.vy / speed }
-          : { x: 0, y: 0 };
-        for (let index = 0; index < 0.35 / STEP; index += 1) world.step(STEP, brake, false);
+        // Freeze mid-pulse while still driving forward on boost: the flame
+        // runs long and the speed streaks read in the still frame. Braking
+        // to a stop here would kill both before the shutter fires.
+        for (let index = 0; index < 0.35 / STEP; index += 1) {
+          const speed = Math.sqrt(state.ship.vx * state.ship.vx + state.ship.vy * state.ship.vy);
+          const forward = speed > 1
+            ? { x: state.ship.vx / speed, y: state.ship.vy / speed }
+            : { x: 0, y: 0 };
+          world.step(STEP, forward, false, false, true);
+        }
       }
     }
     const next = pickTarget(state);

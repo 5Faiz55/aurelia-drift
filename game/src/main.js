@@ -8,7 +8,7 @@
 // for a screenshot.
 import { BEST_KEY, SHIP, STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, EVENT_ALARM, EVENT_BUMP, EVENT_DISCOVER, EVENT_OVER, EVENT_REFUEL, EVENT_SCAN } from './world.js';
+import { createWorld, EVENT_ALARM, EVENT_BUMP, EVENT_COMET, EVENT_DISCOVER, EVENT_OVER, EVENT_REFUEL, EVENT_SCAN } from './world.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, ACTION_SCAN, createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
@@ -156,6 +156,7 @@ function runGame() {
     const events = world.step(STEP, thrust, wantScan, false, input.boost());
     if (events & EVENT_SCAN) audio.playScan();
     if (events & EVENT_DISCOVER) audio.playDiscovery();
+    if (events & EVENT_COMET) audio.playDiscovery();
     if (events & EVENT_REFUEL) audio.playRefuel();
     if (events & EVENT_BUMP) audio.playBump();
     if (events & EVENT_ALARM) audio.playAlarm();

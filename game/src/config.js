@@ -16,16 +16,18 @@ export const SHIP = {
   maxSpeed: 210,
   drag: 0.32,
   turnRate: 9,
-  fuelBurn: 6,
-  /** A scan pulse drinks fuel: every ping is a decision, not a free peek. */
-  scanCost: 4,
+  /** Thrust sips, not gulps: a judge holding W should explore, not run dry in seconds. */
+  fuelBurn: 4,
+  /** A scan pulse drinks fuel: every ping is a decision, not a free peek — but the
+   * first two are on the house, so the opening minutes feel generous. */
+  scanCost: 2,
   scanCooldown: 2.5,
   scanRadius: 170,
   scanSpeed: 200,
   /** Hold Shift for boost: harder thrust and a higher top speed, at 2.5x the burn. */
   boostThrust: 1.6,
   boostMaxSpeed: 300,
-  boostBurn: 15,
+  boostBurn: 10,
 };
 
 export const MISSION = {
@@ -39,6 +41,19 @@ export const MISSION = {
   /** Chart all 8 bodies before the Sol 2 window closes and the haul pays a bonus. */
   swiftSeconds: 180,
   swiftBonus: 150,
+  /** The first scans of a run are free: the hook, before the fuel arithmetic starts. */
+  freeScans: 2,
+};
+
+/** The comet: one bright crossing per pass, on its own clock. Catch its head and
+ * the dust pays. It crosses corner to corner, so it is always somewhere worth looking. */
+export const COMET = {
+  speed: 95,
+  firstAt: 8,
+  gapSeconds: 25,
+  sampleRadius: 70,
+  sampleCredits: 15,
+  sampleData: 5,
 };
 
 /** A body is a place worth reaching: name, kind, position, size, palette, reward and lore. */
@@ -88,6 +103,9 @@ export const BODIES = [
 ];
 
 export const STAR = { name: 'Aurelia', x: 640, y: 360, radius: 46 };
+
+/** The HUD bar covers the top of the field: the ship never hides under it. */
+export const FIELD_TOP = 46;
 
 /** Gate Aurelia, the launch pad: off the sun's axis, so the natural first
  * burn — straight up — threads past the glare instead of into it. */

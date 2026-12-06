@@ -3,7 +3,7 @@
 // the log and the mission clock. step() advances one fixed step and returns what
 // happened as bit flags, so the caller can react without the world knowing about
 // screens or sound. Nothing here allocates after createWorld returns.
-import { BODIES, FIELD, GATE, MISSION, SHIP, SOL_SECONDS, STAR } from './config.js';
+import { BODIES, COMET, FIELD, FIELD_TOP, GATE, MISSION, SHIP, SOL_SECONDS, STAR } from './config.js';
 
 export const EVENT_DISCOVER = 1;
 export const EVENT_SCAN = 2;
@@ -12,6 +12,7 @@ export const EVENT_BUMP = 8;
 export const EVENT_ALARM = 16;
 export const EVENT_OVER = 32;
 export const EVENT_COMPLETE = 64;
+export const EVENT_COMET = 128;
 
 const LOG_MAX = 40;
 
@@ -54,14 +55,26 @@ export function createWorld(random) {
 
   const ship = { x: 0, y: 0, vx: 0, vy: 0, angle: -Math.PI / 2, thrusting: false };
   const pulse = { active: false, x: 0, y: 0, radius: 0 };
+  // The comet crosses corner to corner on its own clock: one diagonal per pass,
+  // then a gap, then the opposite diagonal. Its direction is fixed by the seed.
+  const comet = { active: false, sampled: false, passed: false, x: 0, y: 0, vx: 0, vy: 0, nextAt: COMET.firstAt };
+  const cometFlip = random() < 0.5;
+  const cometRun = Math.sqrt((FIELD.width + 120) ** 2 + (FIELD.height + 80) ** 2);
+  comet.vx = (cometFlip ? 1 : -1) * ((FIELD.width + 120) / cometRun) * COMET.speed;
+  comet.vy = ((FIELD.height + 80) / cometRun) * COMET.speed;
+  comet.startX = cometFlip ? -60 : FIELD.width + 60;
+  // The diagonal starts low enough that it passes under Aurelia's glare
+  // instead of through it: at the cover freeze the comet reads against dark
+  // sky, not washed out by the sun.
+  comet.startY = 180;
   const log = [];
   const state = {
-    ship, bodies, pulse, log, stars, nebulae,
+    ship, bodies, pulse, comet, log, stars, nebulae,
     fuel: MISSION.fuelStart, hull: MISSION.hullStart,
     ore: 0, data: 0, credits: 0, charted: 0,
     elapsed: 0, scanCooldown: 0, bumpCooldown: 0, alarmCooldown: 0,
     strandedTimer: 0, over: false, complete: false, overReason: '',
-    swiftBonus: false,
+    swiftBonus: false, freeScans: MISSION.freeScans,
     navTarget: null, banner: null, bannerTimer: 0,
   };
 
@@ -96,9 +109,14 @@ export function createWorld(random) {
     state.complete = false;
     state.overReason = '';
     state.swiftBonus = false;
+    state.freeScans = MISSION.freeScans;
     state.navTarget = null;
     state.banner = null;
     state.bannerTimer = 0;
+    comet.active = false;
+    comet.sampled = false;
+    comet.passed = false;
+    comet.nextAt = COMET.firstAt;
     for (const body of bodies) {
       body.discovered = false;
       body.revealed = !body.hidden;
@@ -137,10 +155,13 @@ export function createWorld(random) {
     return event;
   }
 
-  /** Start a scan pulse from the ship; returns EVENT_SCAN when one fires. */
+  /** Start a scan pulse from the ship; returns EVENT_SCAN when one fires.
+   * The first scans of a run are free; after that a ping costs fuel. */
   function scan() {
-    if (state.over || state.scanCooldown > 0 || state.fuel < SHIP.scanCost) return 0;
-    state.fuel -= SHIP.scanCost;
+    if (state.over || state.scanCooldown > 0) return 0;
+    if (state.freeScans <= 0 && state.fuel < SHIP.scanCost) return 0;
+    if (state.freeScans > 0) state.freeScans -= 1;
+    else state.fuel -= SHIP.scanCost;
     state.scanCooldown = SHIP.scanCooldown;
     pulse.active = true;
     pulse.x = ship.x;
@@ -208,7 +229,7 @@ export function createWorld(random) {
     ship.y += ship.vy * dt;
     if (ship.x < SHIP.radius) { ship.x = SHIP.radius; ship.vx = Math.abs(ship.vx) * 0.4; }
     if (ship.x > FIELD.width - SHIP.radius) { ship.x = FIELD.width - SHIP.radius; ship.vx = -Math.abs(ship.vx) * 0.4; }
-    if (ship.y < SHIP.radius) { ship.y = SHIP.radius; ship.vy = Math.abs(ship.vy) * 0.4; }
+    if (ship.y < FIELD_TOP + SHIP.radius) { ship.y = FIELD_TOP + SHIP.radius; ship.vy = Math.abs(ship.vy) * 0.4; }
     if (ship.y > FIELD.height - SHIP.radius) { ship.y = FIELD.height - SHIP.radius; ship.vy = -Math.abs(ship.vy) * 0.4; }
 
     // The star's glare: close in, the hull cooks (not while staging the title backdrop).
@@ -226,6 +247,40 @@ export function createWorld(random) {
     if (pulse.active) {
       pulse.radius += SHIP.scanSpeed * dt;
       if (pulse.radius >= SHIP.scanRadius) pulse.active = false;
+    }
+
+    // The comet: on its own clock, crossing the field and then gone until the
+    // next pass. It flies in staging too (the title backdrop wants it there);
+    // only a real run can sample its dust.
+    if (!comet.active && state.elapsed >= comet.nextAt) {
+      comet.active = true;
+      comet.sampled = false;
+      // Every pass after the first takes the opposite diagonal.
+      if (comet.passed) {
+        comet.startX = comet.startX < 0 ? FIELD.width + 60 : -60;
+        comet.vx = -comet.vx;
+      }
+      comet.x = comet.startX;
+      comet.y = comet.startY;
+    }
+    if (comet.active) {
+      comet.x += comet.vx * dt;
+      comet.y += comet.vy * dt;
+      if (comet.x < -80 || comet.x > FIELD.width + 80 || comet.y < -80 || comet.y > FIELD.height + 80) {
+        comet.active = false;
+        comet.passed = true;
+        comet.nextAt = state.elapsed + COMET.gapSeconds;
+      } else if (!staging && !comet.sampled) {
+        const dx = ship.x - comet.x;
+        const dy = ship.y - comet.y;
+        if (dx * dx + dy * dy < COMET.sampleRadius * COMET.sampleRadius) {
+          comet.sampled = true;
+          state.credits += COMET.sampleCredits;
+          state.data += COMET.sampleData;
+          addLog('COMET', `Comet dust sampled. +${COMET.sampleCredits} cr, +${COMET.sampleData} data.`);
+          events |= EVENT_COMET;
+        }
+      }
     }
 
     // Bodies: hidden ones resolve when the ship closes in; discoveries land on

@@ -223,6 +223,39 @@ export function createRenderer(canvas) {
     if (!body.discovered) text('UNCHARTED', body.x, body.y + body.radius + 16, 10, PALETTE.dim, 'center');
   }
 
+  function drawComet(state, now) {
+    const comet = state.comet;
+    if (!comet.active) return;
+    const speed = Math.sqrt(comet.vx * comet.vx + comet.vy * comet.vy);
+    const ux = speed > 0 ? comet.vx / speed : 0;
+    const uy = speed > 0 ? comet.vy / speed : 1;
+    // The tail: a fading train of glowing dust behind the head.
+    for (let index = 10; index >= 1; index -= 1) {
+      const fraction = index / 10;
+      const tx = comet.x - ux * index * 17;
+      const ty = comet.y - uy * index * 17;
+      context.globalAlpha = 0.34 * (1 - fraction);
+      context.fillStyle = '#9fe8d8';
+      context.beginPath();
+      context.arc(tx, ty, 8 * (1 - fraction * 0.7), 0, Math.PI * 2);
+      context.fill();
+    }
+    context.globalAlpha = 1;
+    const flicker = 0.8 + 0.2 * Math.sin(now * 9);
+    const glow = context.createRadialGradient(comet.x, comet.y, 0, comet.x, comet.y, 34);
+    glow.addColorStop(0, `rgba(190, 245, 230, ${0.85 * flicker})`);
+    glow.addColorStop(0.35, `rgba(127, 224, 195, ${0.35 * flicker})`);
+    glow.addColorStop(1, 'rgba(127, 224, 195, 0)');
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(comet.x, comet.y, 34, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#f2fffa';
+    context.beginPath();
+    context.arc(comet.x, comet.y, 6, 0, Math.PI * 2);
+    context.fill();
+  }
+
   function drawShip(state, now, dt) {
     const ship = state.ship;
     const speed = Math.sqrt(ship.vx * ship.vx + ship.vy * ship.vy);
@@ -361,8 +394,10 @@ export function createRenderer(canvas) {
     text(`CHARTED ${state.charted}/8`, 1256, 30, 16, state.charted === 8 ? PALETTE.data : PALETTE.text, 'right', 'middle');
     if (state.scanCooldown > 0) {
       text(`SCAN … ${state.scanCooldown.toFixed(1)}s`, 770, 30, 14, PALETTE.dim, 'left', 'middle');
+    } else if (state.freeScans > 0) {
+      text(`SCAN READY [SPACE — FREE x${state.freeScans}]`, 770, 30, 14, PALETTE.scan, 'left', 'middle');
     } else {
-      text('SCAN READY [SPACE -4 FUEL]', 770, 30, 14, PALETTE.scan, 'left', 'middle');
+      text(`SCAN READY [SPACE -${SHIP.scanCost} FUEL]`, 770, 30, 14, PALETTE.scan, 'left', 'middle');
     }
   }
 
@@ -376,7 +411,9 @@ export function createRenderer(canvas) {
 
   function drawLog(state) {
     const panel = LOG_PANEL;
-    context.fillStyle = '#0a101e';
+    // Nearly opaque, but not quite: a ship flying behind the log stays
+    // faintly visible instead of vanishing under it.
+    context.fillStyle = 'rgba(10, 16, 30, 0.85)';
     context.fillRect(panel.x, panel.y, panel.width, panel.height);
     context.strokeStyle = PALETTE.panelEdge;
     context.lineWidth = 1;
@@ -387,7 +424,7 @@ export function createRenderer(canvas) {
     context.moveTo(panel.x + 12, panel.y + 32.5);
     context.lineTo(panel.x + panel.width - 12, panel.y + 32.5);
     context.stroke();
-    const tagColors = { CHARTED: PALETTE.data, SIGNAL: PALETTE.scan, FUEL: PALETTE.fuel, HAZARD: PALETTE.danger, SYSTEM: PALETTE.muted, BONUS: PALETTE.credits };
+    const tagColors = { CHARTED: PALETTE.data, SIGNAL: PALETTE.scan, FUEL: PALETTE.fuel, HAZARD: PALETTE.danger, SYSTEM: PALETTE.muted, BONUS: PALETTE.credits, COMET: PALETTE.data };
     let y = panel.y + 52;
     const entries = state.log.slice(0, 6);
     for (const entry of entries) {
@@ -432,7 +469,7 @@ export function createRenderer(canvas) {
   }
 
   function drawHint() {
-    text('WASD / arrows — thrust  ·  SHIFT — boost  ·  SPACE — scan (-4 fuel)  ·  Click — set course  ·  P — pause', FIELD.width / 2, FIELD.height - 12, 13, PALETTE.dim, 'center');
+    text('WASD / arrows — thrust  ·  SHIFT — boost  ·  SPACE — scan (first 2 free)  ·  Click — set course  ·  P — pause', FIELD.width / 2, FIELD.height - 12, 13, PALETTE.dim, 'center');
   }
 
   function drawPanel(title, lines, prompt, accent) {
@@ -478,6 +515,7 @@ export function createRenderer(canvas) {
     drawBackdrop(state, now);
     drawStar();
     for (const body of state.bodies) drawBody(body, now);
+    drawComet(state, now);
     drawShip(state, now, dt);
     drawDangerVignette(state, now);
     drawHud(state);
@@ -487,7 +525,8 @@ export function createRenderer(canvas) {
       const lines = [
         'Survey ship Kestrel has one job: chart the Aurelia Reach.',
         'Eight bodies. One tank of fuel. Every burn is a decision.',
-        'Scans drink fuel — and the dark only answers a scan.',
+        'First two scans are free — then every ping costs 2 fuel.',
+        'A comet crosses the Reach — catch it for a bonus haul.',
         'Hold SHIFT to boost. Mind the sun. Beat Sol 2 for a bonus.',
         '',
         `Best haul yet: ${best} credits`,
